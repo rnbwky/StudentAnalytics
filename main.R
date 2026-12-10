@@ -57,7 +57,7 @@ main_menu <- function() {
   student_records <- create_empty_records()
 
   repeat {
-    cat("\n===== Student Performance & Academic Analytics System =====\n")
+    cat("\n===== Student Performance System (Branch Version) =====\n")
     cat("1. Add Record\n")
     cat("2. View All Records\n")
     cat("3. Search/Filter Records\n")
