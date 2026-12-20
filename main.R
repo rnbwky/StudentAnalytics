@@ -22,6 +22,9 @@ create_empty_records <- function() {
 student_records <- create_empty_records()
 
 save_records <- function(df) {
+  if (!dir.exists(dirname(csv_path))) {
+    dir.create(dirname(csv_path), recursive = TRUE)
+  }
   write.csv(df, csv_path, row.names = FALSE)
   cat("Records saved to", csv_path, "\n")
 }
@@ -32,20 +35,130 @@ load_records <- function() {
     return(create_empty_records())
   }
   df <- read.csv(csv_path, stringsAsFactors = FALSE)
+  if (!nrow(df)) {
+    cat("Loaded 0 records from", csv_path, "\n")
+    return(create_empty_records())
+  }
   df$StudentId      <- as.integer(df$StudentId)
+  df$FullName       <- as.character(df$FullName)
+  df$Program        <- as.character(df$Program)
   df$YearLevel      <- as.integer(df$YearLevel)
   df$MidtermGrade   <- as.numeric(df$MidtermGrade)
   df$FinalExamGrade <- as.numeric(df$FinalExamGrade)
   df$AttendanceRate <- as.numeric(df$AttendanceRate)
   df$FinalAverage   <- as.numeric(df$FinalAverage)
+  df$Remarks        <- as.character(df$Remarks)
   df$DateRecorded   <- as.Date(df$DateRecorded)
   cat("Loaded", nrow(df), "records from", csv_path, "\n")
   df
 }
 
-# PLACEHOLDERS: teammates replace these with their real functions
-add_record     <- function(df) { cat("Add Record: not yet implemented\n"); df }
-view_records   <- function(df) { cat("View Records: not yet implemented\n") }
+# ADD STUDENT RECORD (CREATE)
+
+add_record <- function(df) {
+
+  # Auto-increment StudentId starting at 2026001
+  valid_ids <- df$StudentId[!is.na(df$StudentId)]
+  next_id <- if (length(valid_ids) == 0L) {
+    2026001L
+  } else {
+    as.integer(max(2026000L, valid_ids) + 1L)
+  }
+
+  # Accept and validate full name (non-empty string)
+  full_name <- trimws(readline("Full name: "))
+  if (!nzchar(full_name)) {
+    message("Invalid full name. Name cannot be empty. No record added.")
+    return(df)
+  }
+
+  # Accept and validate degree program (non-empty string, normalized uppercase)
+  program <- toupper(trimws(readline("Program (e.g., BSIT, BSCS, BSIS): ")))
+  if (!nzchar(program)) {
+    message("Invalid program. Program cannot be empty. No record added.")
+    return(df)
+  }
+
+  # Accept and validate academic year level (integer from 1 to 4)
+  year_input <- trimws(readline("Year level (1-4): "))
+  year_num <- suppressWarnings(as.numeric(year_input))
+  if (!nzchar(year_input) || is.na(year_num) || !is.finite(year_num) ||
+      year_num != floor(year_num) || !(as.integer(year_num) %in% 1L:4L)) {
+    message("Invalid year level. Must be a whole number from 1 to 4. No record added.")
+    return(df)
+  }
+  year_level <- as.integer(year_num)
+
+  # Accept midterm and final exam grades (0.00 to 100.00)
+  mid <- suppressWarnings(
+    as.numeric(trimws(readline("Midterm grade (0-100): ")))
+  )
+  exam <- suppressWarnings(
+    as.numeric(trimws(readline("Final exam grade (0-100): ")))
+  )
+
+  # Validate grades and compute FinalAverage & Remarks via shared compute_grades()
+  g <- tryCatch(
+    compute_grades(mid, exam),
+    error = function(e) {
+      message(conditionMessage(e), " No record added.")
+      NULL
+    }
+  )
+
+  if (is.null(g)) {
+    return(df)
+  }
+
+  # Accept and validate attendance rate (0.0 to 100.0)
+  attendance <- suppressWarnings(
+    as.numeric(trimws(readline("Attendance rate (0-100): ")))
+  )
+  if (length(attendance) != 1L || !is.finite(attendance) ||
+      attendance < 0 || attendance > 100) {
+    message("Invalid attendance rate. Must be a number from 0 to 100. No record added.")
+    return(df)
+  }
+
+  # Build new record with auto-incremented StudentId and current Sys.Date()
+  new_record <- data.frame(
+    StudentId      = next_id,
+    FullName       = full_name,
+    Program        = program,
+    YearLevel      = year_level,
+    MidtermGrade   = mid,
+    FinalExamGrade = exam,
+    AttendanceRate = attendance,
+    FinalAverage   = g$FinalAverage,
+    Remarks        = g$Remarks,
+    DateRecorded   = Sys.Date(),
+    stringsAsFactors = FALSE
+  )
+
+  df <- rbind(df, new_record)
+
+  message("Record added successfully.")
+  print(new_record, row.names = FALSE)
+
+  df
+}
+
+
+# VIEW ALL STUDENT RECORDS (READ)
+
+view_records <- function(df) {
+
+  # Check if dataset is empty
+  if (is.null(df) || !nrow(df)) {
+    message("No records available.")
+    return(invisible(df))
+  }
+
+  cat(sprintf("\n--- Student Records (Total: %d) ---\n", nrow(df)))
+  print(df, row.names = FALSE)
+
+  invisible(df)
+}
 
 # Search/Filter, Update Grades, Delete Record,
 # and Shared FinalAverage and Remarks Computation
@@ -273,4 +386,6 @@ main_menu <- function() {
   }
 }
 
-main_menu()
+if (interactive()) {
+  main_menu()
+}
