@@ -163,9 +163,6 @@ view_records <- function(df) {
   invisible(df)
 }
 
-# Search/Filter, Update Grades, Delete Record,
-# and Shared FinalAverage and Remarks Computation
-
 # SHARED FINAL AVERAGE AND REMARKS COMPUTATION
 
 compute_grades <- function(mid, exam) {
