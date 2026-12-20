@@ -336,10 +336,269 @@ delete_record <- function(df) {
   df[-i, , drop = FALSE]
 }
 
-# SEARCH/FILTER, UPDATE GRADES, DELETE RECORD, and SHARED FINALAVERAGE AND REMARKS COMPUTATION
-summary_stats  <- function(df) { cat("Statistical Summary: not yet implemented\n") }
-generate_plots <- function(df) { cat("Generate Plots: not yet implemented\n") }
-# END PLACEHOLDERS
+# DESCRIPTIVE STATISTICAL SUMMARY
+
+summary_stats <- function(df) {
+
+  # Check if dataset is empty
+  if (is.null(df) || !nrow(df)) {
+    message("No records available for statistical analysis.")
+    return(invisible(NULL))
+  }
+
+  # Check required values before computing statistics
+  if (any(!is.finite(df$FinalAverage)) ||
+      anyNA(df$Program) || any(!nzchar(trimws(df$Program))) ||
+      any(!df$Remarks %in% c("Passed", "Failed"))) {
+    message("Invalid student records. Check FinalAverage, Program and Remarks.")
+    return(invisible(NULL))
+  }
+
+  # Compute the same descriptive statistics for overall and grouped records
+  summarise_grades <- function(records) {
+    records %>%
+      summarise(
+        Students     = n(),
+        Mean         = round(mean(FinalAverage), 2),
+        Median       = round(median(FinalAverage), 2),
+        SD           = round(sd(FinalAverage), 2),
+        Highest      = round(max(FinalAverage), 2),
+        Lowest       = round(min(FinalAverage), 2),
+        `PassRate (%)` = round(mean(Remarks == "Passed") * 100, 2),
+        .groups = "drop"
+      )
+  }
+
+  # Compute overall statistical summary
+  overall <- summarise_grades(df)
+
+  # Compute statistical summary per degree program
+  per_program <- df %>%
+    group_by(Program) %>%
+    summarise_grades()
+
+  # Display both summaries in the console
+  cat("\n--- Overall Statistical Summary ---\n")
+  print(as.data.frame(overall), row.names = FALSE)
+
+  cat("\n--- Statistical Summary by Program ---\n")
+  print(as.data.frame(per_program), row.names = FALSE)
+
+  # Sample standard deviation is undefined for fewer than two records
+  if (anyNA(overall$SD) || anyNA(per_program$SD)) {
+    cat("\nNote: SD is NA for a group with only one student.\n")
+  }
+
+  invisible(list(overall = overall, per_program = per_program))
+}
+
+
+# GGPLOT2 DATA VISUALIZATION
+
+generate_plots <- function(df) {
+
+  # Check if dataset is empty
+  if (is.null(df) || !nrow(df)) {
+    message("No records available for visualization.")
+    return(invisible(NULL))
+  }
+
+  # Check required values before generating plots
+  if (any(!is.finite(df$FinalAverage)) ||
+      any(!is.finite(df$AttendanceRate)) ||
+      anyNA(df$Program) || any(!nzchar(trimws(df$Program))) ||
+      any(!df$Remarks %in% c("Passed", "Failed"))) {
+    message("Invalid student records. Check grades, attendance, program and remarks.")
+    return(invisible(NULL))
+  }
+
+  # Create the plots directory if it does not exist
+  if (!dir.exists("plots")) {
+    dir.create("plots", recursive = TRUE)
+  }
+
+  # Corporate analytics theme with accessible outcome colors
+  status_colors <- c("Passed" = "#087F83", "Failed" = "#BC593D")
+  ink <- "#18334B"
+  muted <- "#52677A"
+  canvas <- "#F5F8FA"
+
+  chart_theme <- theme_minimal(base_size = 12, base_family = "sans") +
+    theme(
+      plot.background = element_rect(fill = canvas, color = NA),
+      panel.background = element_rect(fill = "white", color = NA),
+      plot.title.position = "plot",
+      plot.title = element_text(size = 20, face = "bold", color = ink,
+                                margin = margin(b = 7)),
+      plot.subtitle = element_text(size = 11.5, color = muted,
+                                   margin = margin(b = 15)),
+      plot.caption.position = "plot",
+      plot.caption = element_text(size = 9, color = muted, hjust = 0,
+                                  lineheight = 1.25, margin = margin(t = 14)),
+      axis.title = element_text(size = 11, face = "bold", color = ink),
+      axis.text = element_text(size = 10.5, color = muted),
+      axis.title.x = element_text(margin = margin(t = 10)),
+      axis.title.y = element_text(margin = margin(r = 10)),
+      axis.line = element_line(color = "#D0DBE3", linewidth = 0.4),
+      panel.grid.major = element_line(color = "#E3EAF0", linewidth = 0.45),
+      panel.grid.minor = element_blank(),
+      legend.position = "top",
+      legend.justification = "left",
+      legend.background = element_rect(fill = canvas, color = NA),
+      legend.key = element_rect(fill = canvas, color = NA),
+      legend.title = element_blank(),
+      legend.text = element_text(size = 11, color = ink),
+      legend.margin = margin(b = 5),
+      plot.margin = margin(22, 26, 20, 24)
+    )
+
+  # Derive program pass rates and sort programs by performance
+  program_stats <- df %>%
+    group_by(Program) %>%
+    summarise(
+      Students = n(),
+      PassRate = mean(Remarks == "Passed") * 100,
+      .groups = "drop"
+    ) %>%
+    arrange(desc(PassRate), Program)
+
+  program_labels <- setNames(
+    sprintf("%s\n%.1f%% pass | n = %d",
+            as.character(program_stats$Program), program_stats$PassRate,
+            program_stats$Students),
+    as.character(program_stats$Program)
+  )
+
+  plot_data <- df %>%
+    mutate(
+      Program = factor(Program, levels = rev(as.character(program_stats$Program))),
+      Remarks = factor(Remarks, levels = c("Passed", "Failed"))
+    )
+
+  # Count both outcomes per program, including zero counts
+  pass_fail_counts <- plot_data %>%
+    mutate(Remarks = factor(Remarks, levels = c("Failed", "Passed"))) %>%
+    count(Program, Remarks, .drop = FALSE)
+
+  passed <- sum(df$Remarks == "Passed")
+  total <- nrow(df)
+  overall_pass_rate <- passed / total * 100
+
+  # Horizontal grouped bar chart with directly labeled counts and pass rates
+  bar_plot <- ggplot(pass_fail_counts, aes(x = Program, y = n, fill = Remarks)) +
+    geom_col(position = position_dodge(width = 0.78), width = 0.63) +
+    geom_text(
+      aes(label = n),
+      position = position_dodge(width = 0.78),
+      hjust = -0.28, size = 4.4, fontface = "bold", color = ink
+    ) +
+    scale_fill_manual(values = status_colors, breaks = c("Passed", "Failed"),
+                      drop = FALSE) +
+    scale_x_discrete(labels = program_labels) +
+    scale_y_continuous(
+      breaks = function(limits) {
+        ticks <- pretty(limits)
+        ticks[ticks >= 0 & ticks == floor(ticks)]
+      },
+      limits = c(0, NA),
+      expand = expansion(mult = c(0, 0.22))
+    ) +
+    coord_flip() +
+    labs(
+      title = "Passed vs. Failed Students by Program",
+      subtitle = sprintf("%.1f%% overall pass rate  |  %d of %d students passed",
+                         overall_pass_rate, passed, total),
+      x = NULL,
+      y = "Number of Students",
+      fill = "Remarks",
+      caption = "Pass rates show the percentage of students in each program with a final average of 75 or higher."
+    ) +
+    chart_theme +
+    theme(
+      panel.grid.major.y = element_blank(),
+      axis.text.y = element_text(size = 11, face = "bold", color = ink,
+                                 lineheight = 1.18, margin = margin(r = 8))
+    )
+
+  # Scatter plot: focus on observed grades and one fitted trendline
+  scatter_plot <- ggplot(plot_data, aes(x = AttendanceRate, y = FinalAverage))
+
+  trend_available <- n_distinct(df$AttendanceRate) >= 2L
+  scatter_subtitle <- sprintf("%d students", total)
+  scatter_caption <- "Each point represents one student."
+
+  # Display the model fit without additional bands or benchmark overlays
+  if (trend_available) {
+    fit <- lm(FinalAverage ~ AttendanceRate, data = plot_data)
+
+    if (total >= 3L && n_distinct(df$FinalAverage) >= 2L) {
+      r_squared <- suppressWarnings(summary(fit)$r.squared)
+      if (is.finite(r_squared)) {
+        scatter_subtitle <- sprintf("R\u00b2 = %.3f  |  %d students",
+                                    r_squared, total)
+      }
+    }
+
+    # Draw one thin regression line behind the student observations
+    scatter_plot <- scatter_plot +
+      geom_smooth(method = "lm", formula = y ~ x, se = FALSE,
+                  color = "#8297A8", linewidth = 0.75)
+
+    scatter_caption <- paste0(
+      "Each point represents one student. Solid line: fitted linear regression.",
+      "\nThe observed association does not imply causation."
+    )
+  } else {
+    message("Trendline unavailable: at least two distinct attendance rates are required.")
+    scatter_subtitle <- paste(scatter_subtitle, "| Trendline unavailable")
+  }
+
+  # Use smaller, uniform markers to keep the scatter plot uncluttered
+  scatter_plot <- scatter_plot +
+    geom_point(shape = 21, size = 3.1, fill = "#2C6282",
+               color = "white", stroke = 0.4, alpha = 1) +
+    scale_x_continuous(
+      labels = function(x) paste0(x, "%"),
+      breaks = function(limits) pretty(limits, n = 6),
+      expand = expansion(mult = c(0.065, 0.065))
+    ) +
+    scale_y_continuous(
+      breaks = function(limits) pretty(limits, n = 6),
+      expand = expansion(mult = c(0.07, 0.09))
+    ) +
+    labs(
+      title = "Attendance Rate vs. Final Average",
+      subtitle = scatter_subtitle,
+      x = "Attendance Rate (%)",
+      y = "Final Average",
+      caption = scatter_caption
+    ) +
+    chart_theme +
+    theme(
+      panel.grid.major.x = element_blank(),
+      panel.grid.major.y = element_line(color = "#E7EDF1", linewidth = 0.4),
+      legend.position = "none"
+    )
+
+  # Save both required plots as high-resolution PNG files
+  bar_path <- file.path("plots", "passed_failed_by_program.png")
+  scatter_path <- file.path("plots", "attendance_vs_final_average.png")
+
+  ggsave(bar_path, plot = bar_plot, width = 9.5, height = 6,
+         units = "in", dpi = 300, bg = canvas)
+  ggsave(scatter_path, plot = scatter_plot, width = 9.5, height = 6,
+         units = "in", dpi = 300, bg = canvas)
+
+  # Display both plots in the RStudio Plots pane
+  print(bar_plot)
+  print(scatter_plot)
+
+  cat("\nCorporate-style plots saved successfully:\n")
+  cat(bar_path, "\n")
+  cat(scatter_path, "\n")
+
+  invisible(list(bar_plot = bar_plot, scatter_plot = scatter_plot))
+}
 
 main_menu <- function() {
   student_records <- create_empty_records()
