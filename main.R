@@ -3,6 +3,8 @@ library(ggplot2)
 
 csv_path <- "data/student_records.csv"
 
+# EMPTY 10-COLUMN DATA FRAME INITIALIZATION
+
 create_empty_records <- function() {
   data.frame(
     StudentId      = integer(),
@@ -21,6 +23,7 @@ create_empty_records <- function() {
 
 student_records <- create_empty_records()
 
+# CSV PERSISTENCE (SAVE AND LOAD)
 save_records <- function(df) {
   if (!dir.exists(dirname(csv_path))) {
     dir.create(dirname(csv_path), recursive = TRUE)
@@ -600,6 +603,7 @@ generate_plots <- function(df) {
   invisible(list(bar_plot = bar_plot, scatter_plot = scatter_plot))
 }
 
+# MAIN MENU (INTERACTIVE CONSOLE INTERFACE)
 main_menu <- function() {
   student_records <- create_empty_records()
 
